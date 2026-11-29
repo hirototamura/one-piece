@@ -16,14 +16,18 @@ def hold_window(contract, disturbances, *, control_period_s):
     policy = contract["screening"].get("hold_window")
     if policy is None:
         return 0., duration
-    if disturbances == []:
-        return 0., duration
-    pulses = [[pulse] for pulse in policy["profiles"].values()]
-    if disturbances not in pulses:
+    if disturbances != [] and disturbances not in [[pulse] for pulse in policy["profiles"].values()]:
         raise ValueError("Disturbance must match one of the frozen hold-window profiles")
-    # MuJoCo applies the torque from the first eligible controller sample.
-    tick = math.ceil((disturbances[0]["start_s"] - 1e-9) / control_period_s)
-    start = tick * control_period_s
+    start = disturbances[0]["start_s"] if disturbances else 0.
+    if policy.get("require_exact_control_tick"):
+        if not finite_number(control_period_s) or control_period_s <= 0:
+            raise ValueError("The hold window requires a positive, finite control period")
+        if any(not math.isclose(t, round(t / control_period_s) * control_period_s, rel_tol=0, abs_tol=1e-9)
+               for t in (start, start + duration)):
+            raise ValueError("Hold onset and end must align with exact control ticks")
+    elif disturbances:
+        # The earlier draft used the first eligible controller sample.
+        start = math.ceil((start - 1e-9) / control_period_s) * control_period_s
     return start, start + duration
 
 

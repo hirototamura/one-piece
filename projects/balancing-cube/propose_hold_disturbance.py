@@ -14,7 +14,8 @@ from refine_model import load_records
 
 ROOT = Path(__file__).resolve().parent
 PROJECT = "balancing-cube"
-REVISION = "hold-disturbance-draft-20261129-1"
+REVISION = "hold-disturbance-draft-20261129-2"
+PREVIOUS_DRAFT = "hold-disturbance-draft-20261129-1"
 SOURCE = "requirement-scoring-20261115-2"
 REVIEWED = "requirements-review-20261115-3"
 SNAPSHOT = "cube.simulation.snapshot"
@@ -34,7 +35,7 @@ RATIONALE_JA = "想定する閉ループ時定数は約1 sであり、解放ま�
 
 def record(id, kind, data, *, owner="cube.system", links=()):
     return make_record(project_id=PROJECT, id=id, revision=REVISION, kind=kind, product_node=owner,
-                       created_at="2026-11-29T03:00:00+00:00", actor={"type": "agent", "id": "codex"},
+                       created_at="2026-11-29T03:05:23+00:00", actor={"type": "agent", "id": "codex"},
                        data=data, links=list(links))
 
 
@@ -43,12 +44,12 @@ def build_request(source):
     for condition in source["data"]["plan"]["validation"]["conditions"]:
         if condition["id"] in {"confirm-a", "confirm-b"}:
             pulse, = condition["disturbances"]
-            profiles[condition["id"]] = copy.deepcopy(pulse)
+            profiles[condition["id"]] = {**copy.deepcopy(pulse), "start_s": 3.0}
     if profiles.keys() != {"confirm-a", "confirm-b"}:
         raise ValueError("The source snapshot is missing a required confirmation profile")
     return record(CHANGE, "requirement_change_request", {
         "name": "Three-second balancing hold and required disturbance rejection",
-        "status": "proposed", "approval_state": "pending_human_review",
+        "status": "proposed", "approval_state": "pending_human_review", "supersedes": ref(CHANGE, PREVIOUS_DRAFT),
         "request_source": "Stakeholder change instruction on 2026-11-29 (Asia/Tokyo)",
         "source_snapshot_ref": ref(source),
         "reviewed_requirements_snapshot_ref": ref(SNAPSHOT, REVIEWED),
@@ -58,7 +59,7 @@ def build_request(source):
         "proposed_statement": "The Cube shall balance on the target corner without external support for at least 3 s from the trigger specified for each trial.",
         "conditions": [CONDITION], "rationale": RATIONALE,
         "disturbance_profiles": profiles,
-        "disturbance_definition": "One rectangular external body-torque pulse per disturbed trial. Pulse start is scheduled relative to release. Components are in the simulation world frame in N m.",
+        "disturbance_definition": "One rectangular external body-torque pulse per disturbed trial. Apply both profiles at 3.00 s after release in a simulation scheduled to end at 6.00 s. Components are in the simulation world frame in N m.",
         "preview_snapshot_ref": ref(SNAPSHOT, REVISION),
         "verification": "Test unforced manual release and each of the two disturbance profiles. Use the applicable interval for the existing tilt and drift criteria. Verify on hardware with calibrated torque and measured onset.",
         "open_items": ["Define the hardware torque fixture, axis alignment, onset and amplitude tolerances, and measurement uncertainty before physical verification."],
@@ -136,7 +137,8 @@ def build_preview(history):
             rule["limit"] = duration
     screening = snapshot["contract"]["screening"]
     screening.update(required_duration_s=duration,
-                     hold_window={"profiles": proposal["disturbance_profiles"], "change_request_ref": ref(change)})
+                     hold_window={"profiles": proposal["disturbance_profiles"], "change_request_ref": ref(change),
+                                  "require_exact_control_tick": True})
     for rule in screening["criteria"]:
         if rule["requirement_ref"]["id"] == "R-HOLD":
             rule["limit"] = duration
